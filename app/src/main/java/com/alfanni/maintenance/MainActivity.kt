@@ -77,7 +77,7 @@ class MainActivity : Activity() {
 
         val search = EditText(this).apply {
             hint = "⌕  بحث سريع عن الزبائن أو الأجهزة..."
-            textSize = 16f; singleLine = true; gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            textSize = 16f; setSingleLine(true); gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
             setPadding(16, 10, 16, 10); setTextColor(ink)
             background = roundedBackground(-1, -1, 28)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
