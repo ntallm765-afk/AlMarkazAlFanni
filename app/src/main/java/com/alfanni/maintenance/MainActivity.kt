@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -22,11 +23,13 @@ class MainActivity : Activity() {
     private val blue = 0xFF1976A5.toInt()
     private val ink = 0xFF183447.toInt()
     private val pale = 0xFFF2F6F9.toInt()
+    private var tileRow: LinearLayout? = null
+    private var tileCount = 0
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); db = DatabaseHelper(this); showHome() }
     private fun base(title: String) {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pale); layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        outer.addView(TextView(this).apply { text = "المركز الفني للصيانة\n$title"; textSize = 21f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD; setPadding(20,22,20,22); setBackgroundColor(navy); gravity = Gravity.RIGHT })
+        outer.addView(TextView(this).apply { text = "المركز الفني للصيانة  •  $title"; textSize = 20f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD; setPadding(20,22,20,22); setBackgroundColor(navy); gravity = Gravity.RIGHT })
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16,14,16,24) }
         scroll.addView(content); outer.addView(scroll, LinearLayout.LayoutParams(-1,0,1f)); setContentView(outer)
@@ -43,23 +46,144 @@ class MainActivity : Activity() {
     }
     private fun section(label: String) { text(label,18f,true) }
     private fun showHome() {
-        base("لوحة التحكم")
-        section("أهلاً بك")
-        text("إدارة الزبائن وأجهزة الصيانة والحسابات من مكان واحد",14f)
-        val summary=db.movementSummary()
-        val card=TextView(this).apply { text=summary; textSize=15f; setTextColor(ink); setPadding(18,18,18,18); setBackgroundColor(-1); gravity=Gravity.RIGHT }
-        content.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=14 })
-        button("＋ إضافة زبون جديد") { addCustomer() }
-        button("⌕ البحث عن زبون") { showCustomers() }
-        button("＋ استلام جهاز للصيانة") { addRepair() }
-        button("⌕ البحث في أجهزة الصيانة") { showRepairs() }
-        button("تسجيل حركة مالية / مصروف") { addMovement() }
-        button("الفواتير وإرسالها عبر واتساب") { showRepairs() }
-        button("التقارير اليومية والشهرية") { showReports() }
-        button("سجل الحركات المالية") { showMovements() }
-        button("نسخ احتياطي للبيانات") { createBackup() }
+        tileRow = null; tileCount = 0
+        base("الرئيسية")
+        // Brand header inspired by the approved blue technology dashboard.
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(18, 22, 18, 22)
+            background = roundedBackground(0xFF073B86.toInt(), 0xFF0878D1.toInt(), 24)
+        }
+        hero.addView(TextView(this).apply {
+            text = "⚙️  المركز الفني للصيانة"
+            textSize = 25f; typeface = Typeface.DEFAULT_BOLD; setTextColor(-1)
+            gravity = Gravity.CENTER
+        })
+        hero.addView(TextView(this).apply {
+            text = "صيانة الشاشات والريسيفر والأجهزة الإلكترونية"
+            textSize = 14f; setTextColor(-1); gravity = Gravity.CENTER
+            setPadding(4, 8, 4, 8)
+        })
+        val promise = TextView(this).apply {
+            text = "صيانة فورية  •  قطع غيار أصلية  •  بالضمان"
+            textSize = 15f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF173047.toInt()); gravity = Gravity.CENTER
+            setPadding(12, 9, 12, 9)
+            background = roundedBackground(0xFFFFC928.toInt(), 0xFFFFE27A.toInt(), 30)
+        }
+        hero.addView(promise)
+        content.addView(hero, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 })
+
+        val search = EditText(this).apply {
+            hint = "⌕  بحث سريع عن الزبائن أو الأجهزة..."
+            textSize = 16f; singleLine = true; gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(16, 10, 16, 10); setTextColor(ink)
+            background = roundedBackground(-1, -1, 28)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
+        content.addView(search, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 14 })
+        search.setOnEditorActionListener { _, _, _ ->
+            val q = search.text.toString().trim()
+            if (q.isNotEmpty()) showSearchResults(q) else toast("اكتب اسم الزبون أو الجهاز للبحث")
+            true
+        }
+        search.setOnClickListener { if (search.text.isNullOrEmpty()) { /* allow typing */ } }
+
+        homeTile("🔧", "الصيانة", "تسجيل وإدارة الأعطال", 0xFF0878D1.toInt()) { addRepair() }
+        homeTile("👥", "الزبائن", "إدارة الحسابات والأرصدة", 0xFF279A35.toInt()) { showCustomers() }
+        homeTile("📊", "التقارير والإحصائيات", "يومية • شهرية", 0xFF5522C8.toInt()) { showReports() }
+        homeTile("🛒", "المشتريات", "تسجيل مشتريات ومصروفات", 0xFFEF7900.toInt()) { addMovementWithKind("شراء") }
+        homeTile("💰", "المبيعات", "تسجيل حركة بيع", 0xFF078C99.toInt()) { addMovementWithKind("بيع") }
+        homeTile("🛡️", "الضمان", "متابعة إيصالات الضمان", 0xFFD41455.toInt()) { showRepairs() }
+        homeTile("⚙️", "الإعدادات", "النسخ الاحتياطي والاستعادة", 0xFF52647A.toInt()) { showSettings() }
+        homeTile("🟢", "إرسال الفواتير", "مشاركة عبر واتساب", 0xFF159B62.toInt()) { showRepairs() }
+
+        val totals = db.report("شهري").lines()
+        val salesLine = totals.firstOrNull { it.startsWith("المبيعات:") } ?: "المبيعات: 0.00 ج.م"
+        val profitLine = totals.firstOrNull { it.startsWith("الربح التقديري من الحركات:") } ?: "الربح التقديري: 0.00 ج.م"
+        val summary = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(12, 14, 12, 14)
+            background = roundedBackground(0xFFE2ECFF.toInt(), 0xFFC6D9FF.toInt(), 18)
+        }
+        summary.addView(TextView(this).apply {
+            text = "📈\n$salesLine"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF174CA6.toInt()); gravity = Gravity.CENTER; setPadding(4, 4, 4, 4)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        summary.addView(TextView(this).apply {
+            text = "\n$profitLine"; textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(0xFF208B39.toInt()); gravity = Gravity.CENTER; setPadding(4, 4, 4, 4)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4; bottomMargin = 12 })
+
+        val footer = TextView(this).apply {
+            text = "📍 قرية الوفاء والأمل     |     ☎ 01066216816"
+            textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(-1)
+            gravity = Gravity.CENTER; setPadding(12, 16, 12, 16)
+            background = roundedBackground(navy, 0xFF0B2D54.toInt(), 18)
+            setOnClickListener { val i = Intent(Intent.ACTION_DIAL, Uri.parse("tel:01066216816")); startActivity(i) }
+        }
+        content.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+        text("الإصدار 1.2 • بياناتك محفوظة محلياً على هذا الهاتف", 12f)
+    }
+
+    private fun roundedBackground(start: Int, end: Int, radius: Int): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(start, end)).apply {
+            cornerRadius = radius.toFloat()
+        }
+
+    private fun homeTile(icon: String, title: String, subtitle: String, color: Int, action: () -> Unit) {
+        if (tileCount % 2 == 0) {
+            tileRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            content.addView(tileRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+        }
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(12, 14, 12, 14); background = roundedBackground(color, color, 18)
+            isClickable = true; isFocusable = true; setOnClickListener { action() }
+        }
+        tile.addView(TextView(this).apply { text = icon; textSize = 29f; gravity = Gravity.CENTER; setTextColor(-1) })
+        tile.addView(TextView(this).apply { text = title; textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(-1); setPadding(2, 4, 2, 2) })
+        tile.addView(TextView(this).apply { text = subtitle; textSize = 12f; gravity = Gravity.CENTER; setTextColor(-1) })
+        tileRow?.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (tileCount % 2 == 0) rightMargin = 5 else leftMargin = 5 })
+        tileCount++
+    }
+
+    private fun addMovementWithKind(kind: String) {
+        base("تسجيل $kind")
+        val customer = field("اسم الزبون أو المورد (اختياري)")
+        val amount = field("المبلغ بالجنيه المصري *")
+        val note = field("بيان الحركة")
+        button("حفظ $kind") {
+            val value = amount.text.toString().toDoubleOrNull()
+            if (value == null || value <= 0) toast("أدخل مبلغاً صحيحاً")
+            else { db.addMovement(customer.text.toString(), kind, value, note.text.toString()); toast("تم حفظ الحركة"); showHome() }
+        }
+        button("رجوع للرئيسية") { showHome() }
+    }
+
+    private fun showSettings() {
+        base("الإعدادات والنسخ الاحتياطي")
+        text("إدارة بيانات التطبيق المحفوظة على هذا الهاتف", 15f)
+        button("إنشاء نسخة احتياطية") { createBackup() }
         button("استعادة نسخة احتياطية") { restoreBackup() }
-        text("الإصدار المطوّر 1.1 — البيانات محفوظة محلياً على هذا الهاتف.",12f)
+        button("سجل الحركات المالية") { showMovements() }
+        button("الرئيسية") { showHome() }
+    }
+
+    private fun showSearchResults(query: String) {
+        base("نتائج البحث: $query")
+        section("الزبائن")
+        val customers = db.customers(query)
+        if (customers.isEmpty()) text("لا توجد نتائج للزبائن", 14f) else customers.forEach { text("👤  $it", 14f) }
+        section("أجهزة الصيانة")
+        val repairs = db.repairRecords(query)
+        if (repairs.isEmpty()) text("لا توجد أجهزة مطابقة", 14f) else repairs.forEach { r ->
+            text("إيصال #${r.id} • ${r.customer} • ${r.device} ${r.model} • ${r.status}", 14f)
+            button("إرسال الفاتورة عبر واتساب") { shareInvoice(r) }
+        }
+        button("بحث جديد") { showHome() }
     }
     private fun addCustomer() {
         base("إضافة زبون")
