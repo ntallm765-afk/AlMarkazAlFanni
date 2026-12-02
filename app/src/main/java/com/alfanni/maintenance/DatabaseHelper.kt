@@ -4,6 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.util.Locale
+
+data class RepairRecord(val id: Long, val customer: String, val phone: String, val device: String, val model: String, val fault: String, val status: String, val cost: Double, val paid: Double, val warrantyDays: Int, val createdAt: String) {
+    val remaining: Double get() = (cost - paid).coerceAtLeast(0.0)
+}
 
 class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
@@ -14,13 +19,14 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
 
     fun addCustomer(name: String, phone: String, address: String) {
-        val v = ContentValues().apply { put("name", name); put("phone", phone); put("address", address) }
+        val v = ContentValues().apply { put("name", name.trim()); put("phone", phone.trim()); put("address", address.trim()) }
         writableDatabase.insert("customers", null, v)
     }
-    fun customers(): List<String> {
+    fun customers(query: String = ""): List<String> {
         val out = mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT name, phone, balance FROM customers ORDER BY name", null).use { c ->
-            while (c.moveToNext()) out.add("${c.getString(0)} | ${c.getString(1) ?: ""} | الرصيد: ${c.getDouble(2)} ج.م")
+        val q = "%${query.trim()}%"
+        readableDatabase.rawQuery("SELECT name, phone, balance FROM customers WHERE name LIKE ? OR phone LIKE ? ORDER BY name", arrayOf(q, q)).use { c ->
+            while (c.moveToNext()) out.add("${c.getString(0)} | ${c.getString(1) ?: "بدون هاتف"} | الرصيد: ${money(c.getDouble(2))} ج.م")
         }
         return out
     }
@@ -28,51 +34,70 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val v = ContentValues().apply { put("customer_name", customer); put("kind", kind); put("amount", amount); put("note", note) }
+            val v = ContentValues().apply { put("customer_name", customer.trim()); put("kind", kind); put("amount", amount); put("note", note.trim()) }
             db.insert("movements", null, v)
             if (customer.isNotBlank() && (kind == "دين" || kind == "سداد")) {
                 val delta = if (kind == "دين") amount else -amount
-                db.execSQL("UPDATE customers SET balance = MAX(0, balance + ?) WHERE name = ?", arrayOf(delta, customer))
+                db.execSQL("UPDATE customers SET balance = MAX(0, balance + ?) WHERE name = ?", arrayOf(delta, customer.trim()))
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
     fun addRepair(customer: String, phone: String, device: String, model: String, fault: String, status: String, cost: Double, paid: Double, warranty: Int) {
-        val v = ContentValues().apply {
-            put("customer_name", customer); put("phone", phone); put("device", device); put("model", model)
-            put("fault", fault); put("status", status); put("cost", cost); put("paid", paid); put("warranty_days", warranty)
-        }
-        writableDatabase.insert("repairs", null, v)
-        val due = (cost - paid).coerceAtLeast(0.0)
-        if (due > 0) addMovement(customer, "دين", due, "متبقي صيانة $device")
-        if (paid > 0) addMovement(customer, "سداد", paid, "مدفوع صيانة $device")
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val v = ContentValues().apply {
+                put("customer_name", customer.trim()); put("phone", phone.trim()); put("device", device.trim()); put("model", model.trim())
+                put("fault", fault.trim()); put("status", status); put("cost", cost); put("paid", paid); put("warranty_days", warranty)
+            }
+            db.insert("repairs", null, v)
+            if (cost > 0) {
+                val m = ContentValues().apply { put("customer_name", customer.trim()); put("kind", "دين"); put("amount", cost); put("note", "قيمة صيانة $device") }
+                db.insert("movements", null, m)
+                db.execSQL("UPDATE customers SET balance = balance + ? WHERE name = ?", arrayOf(cost, customer.trim()))
+            }
+            if (paid > 0) {
+                val m = ContentValues().apply { put("customer_name", customer.trim()); put("kind", "سداد"); put("amount", paid); put("note", "مدفوع صيانة $device") }
+                db.insert("movements", null, m)
+                db.execSQL("UPDATE customers SET balance = MAX(0, balance - ?) WHERE name = ?", arrayOf(paid, customer.trim()))
+            }
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
-    fun repairs(): List<String> {
-        val out = mutableListOf<String>()
-        readableDatabase.rawQuery("SELECT customer_name, device, status, cost, paid, warranty_days FROM repairs ORDER BY id DESC", null).use { c ->
-            while (c.moveToNext()) out.add("${c.getString(0)} — ${c.getString(1)} — ${c.getString(2)} | المتبقي: ${c.getDouble(3)-c.getDouble(4)} ج.م | ضمان: ${c.getInt(5)} يوم")
+    fun repairRecords(query: String = ""): List<RepairRecord> {
+        val out = mutableListOf<RepairRecord>(); val q = "%${query.trim()}%"
+        readableDatabase.rawQuery("SELECT id,customer_name,phone,device,model,fault,status,cost,paid,warranty_days,created_at FROM repairs WHERE customer_name LIKE ? OR phone LIKE ? OR device LIKE ? OR model LIKE ? ORDER BY id DESC", arrayOf(q,q,q,q)).use { c ->
+            while (c.moveToNext()) out.add(RepairRecord(c.getLong(0), c.getString(1), c.getString(2) ?: "", c.getString(3), c.getString(4) ?: "", c.getString(5) ?: "", c.getString(6), c.getDouble(7), c.getDouble(8), c.getInt(9), c.getString(10) ?: ""))
         }
         return out
     }
+    fun repairs(): List<String> = repairRecords().map { "#${it.id} | ${it.customer} — ${it.device} — ${it.status} | المتبقي: ${money(it.remaining)} ج.م | ضمان: ${it.warrantyDays} يوم" }
     fun movementSummary(): String {
-        var sales = 0.0; var purchases = 0.0; var debts = 0.0; var paid = 0.0
-        readableDatabase.rawQuery("SELECT kind, SUM(amount) FROM movements GROUP BY kind", null).use { c ->
-            while (c.moveToNext()) when (c.getString(0)) {
-                "بيع" -> sales = c.getDouble(1); "شراء" -> purchases = c.getDouble(1)
-                "دين" -> debts = c.getDouble(1); "سداد" -> paid = c.getDouble(1)
-            }
-        }
-        var count = 0; var balance = 0.0
-        readableDatabase.rawQuery("SELECT COUNT(*), COALESCE(SUM(balance),0) FROM customers", null).use { c ->
-            if (c.moveToFirst()) { count = c.getInt(0); balance = c.getDouble(1) }
-        }
-        return "عدد الزبائن: $count\nإجمالي أرصدة الديون: ${"%.2f".format(balance)} ج.م\nالمبيعات: ${"%.2f".format(sales)} ج.م\nالمشتريات: ${"%.2f".format(purchases)} ج.م\nالديون المسجلة: ${"%.2f".format(debts)} ج.م\nالتحصيلات: ${"%.2f".format(paid)} ج.م\nفرق المبيعات والمشتريات (ليس صافي الربح): ${"%.2f".format(sales-purchases)} ج.م"
+        val totals = movementTotals("1=1", emptyArray())
+        val count = scalar("SELECT COUNT(*) FROM customers")
+        val balance = scalar("SELECT COALESCE(SUM(balance),0) FROM customers")
+        return "عدد الزبائن: ${count.toInt()}\nإجمالي أرصدة الديون: ${money(balance)} ج.م\nالمبيعات: ${money(totals["بيع"] ?: 0.0)} ج.م\nالمشتريات: ${money(totals["شراء"] ?: 0.0)} ج.م\nالمصروفات: ${money(totals["مصروف"] ?: 0.0)} ج.م\nالتحصيلات: ${money(totals["سداد"] ?: 0.0)} ج.م\nالفرق التقديري (ليس صافي الربح): ${money((totals["بيع"] ?: 0.0)-(totals["شراء"] ?: 0.0)-(totals["مصروف"] ?: 0.0))} ج.م"
     }
+    fun report(period: String): String {
+        val clause = if (period == "يومي") "date(created_at,'localtime') = date('now','localtime')" else "strftime('%Y-%m',created_at,'localtime') = strftime('%Y-%m','now','localtime')"
+        val totals = movementTotals(clause, emptyArray())
+        val sales = totals["بيع"] ?: 0.0; val purchases = totals["شراء"] ?: 0.0; val expenses = totals["مصروف"] ?: 0.0
+        val repair = scalar("SELECT COALESCE(SUM(cost),0) FROM repairs WHERE ${if (period == "يومي") "date(created_at,'localtime')=date('now','localtime')" else "strftime('%Y-%m',created_at,'localtime')=strftime('%Y-%m','now','localtime')"}")
+        return "$period — الفترة الحالية\nالمبيعات: ${money(sales)} ج.م\nالمشتريات: ${money(purchases)} ج.م\nالمصروفات: ${money(expenses)} ج.م\nإجمالي قيمة أعمال الصيانة: ${money(repair)} ج.م\nالربح التقديري من الحركات: ${money(sales-purchases-expenses)} ج.م\n\nتنبيه: لا يشمل التقدير تكلفة قطع الغيار غير المسجلة أو تفاصيل تكلفة كل خدمة. قيمة أعمال الصيانة ليست بالضرورة مبلغاً محصلاً."
+    }
+    private fun movementTotals(where: String, args: Array<String>): Map<String, Double> {
+        val result = mutableMapOf<String,Double>()
+        readableDatabase.rawQuery("SELECT kind,SUM(amount) FROM movements WHERE $where GROUP BY kind", args).use { c -> while (c.moveToNext()) result[c.getString(0)] = c.getDouble(1) }
+        return result
+    }
+    private fun scalar(sql: String): Double { readableDatabase.rawQuery(sql,null).use { c -> return if (c.moveToFirst()) c.getDouble(0) else 0.0 } }
     fun recentMovements(): List<String> {
         val out = mutableListOf<String>()
         readableDatabase.rawQuery("SELECT kind, customer_name, amount, note, created_at FROM movements ORDER BY id DESC LIMIT 100", null).use { c ->
-            while (c.moveToNext()) out.add("${c.getString(0)} | ${c.getString(1)} | ${c.getDouble(2)} ج.م | ${c.getString(3) ?: ""} | ${c.getString(4)}")
+            while (c.moveToNext()) out.add("${c.getString(0)} | ${c.getString(1) ?: "عام"} | ${money(c.getDouble(2))} ج.م | ${c.getString(3) ?: ""} | ${c.getString(4)}")
         }
         return out
     }
+    private fun money(value: Double) = String.format(Locale("ar", "EG"), "%.2f", value)
 }
