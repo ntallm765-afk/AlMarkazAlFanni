@@ -166,7 +166,7 @@ class MainActivity : Activity() {
     private fun showSettings() {
         base("الإعدادات والنسخ الاحتياطي")
         text("إدارة بيانات التطبيق المحفوظة على هذا الهاتف", 15f)
-        button("إنشاء نسخة احتياطية") { createBackup() }
+        button("☁️ نسخ احتياطي إلى Google Drive") { createBackup() }
         button("استعادة نسخة احتياطية") { restoreBackup() }
         button("سجل الحركات المالية") { showMovements() }
         button("الرئيسية") { showHome() }
@@ -258,7 +258,19 @@ class MainActivity : Activity() {
         button("تسجيل حركة") { addMovement() }; button("الرئيسية") { showHome() }
     }
     private fun createBackup() {
-        val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type="application/octet-stream"; putExtra(Intent.EXTRA_TITLE,"alfanni-backup.db") }; startActivityForResult(intent,backupCode)
+        AlertDialog.Builder(this)
+            .setTitle("نسخ احتياطي إلى Google Drive")
+            .setMessage("اختر Google Drive من شاشة حفظ الملف، ثم اختر حساب Gmail والمجلد الذي تريد حفظ النسخة فيه. يمكنك استعادة الملف لاحقاً من زر استعادة نسخة احتياطية.")
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("متابعة") { _, _ ->
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, "نسخة-احتياطية-المركز-الفني.db")
+                }
+                startActivityForResult(intent, backupCode)
+            }
+            .show()
     }
     private fun restoreBackup() {
         AlertDialog.Builder(this).setTitle("استعادة نسخة احتياطية").setMessage("سيتم استبدال قاعدة البيانات الحالية بالنسخة المختارة. أنشئ نسخة حالية أولاً.").setNegativeButton("إلغاء",null).setPositiveButton("اختيار نسخة") { _,_ ->
@@ -270,7 +282,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode,resultCode,data); if(resultCode!=RESULT_OK||data?.data==null)return
         val uri:Uri=data.data!!
         try {
-            if(requestCode==backupCode) { val source=getDatabasePath("alfanni.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم إنشاء النسخة الاحتياطية") }
+            if(requestCode==backupCode) { val source=getDatabasePath("alfanni.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم حفظ ملف النسخة الاحتياطية في المكان الذي اخترته") }
             else if(requestCode==restoreCode) { db.close(); val target=getDatabasePath("alfanni.db"); contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(target).use { input.copyTo(it) } }; db=DatabaseHelper(this); toast("تمت استعادة النسخة الاحتياطية"); showHome() }
         } catch(e:Exception) { toast("تعذرت العملية: ${e.localizedMessage}") }
     }
