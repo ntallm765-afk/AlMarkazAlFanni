@@ -97,7 +97,7 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
     }
     fun customerLedger(customer: String): List<CustomerLedgerRecord> {
         val out = mutableListOf<CustomerLedgerRecord>()
-        readableDatabase.rawQuery("SELECT source,id,kind,amount,note,created_at,repair_id FROM (SELECT 'حركة' AS source,id,kind,amount,COALESCE(note,''),created_at,0 AS repair_id FROM movements WHERE customer_name=? UNION ALL SELECT 'صيانة' AS source,id,'صيانة' AS kind,cost AS amount,('جهاز: '||device||' — '||status) AS note,created_at,id AS repair_id FROM repairs WHERE customer_name=?) ORDER BY created_at DESC,id DESC", arrayOf(customer, customer)).use { c ->
+        readableDatabase.rawQuery("SELECT source,id,kind,amount,note,created_at,repair_id FROM (SELECT 'حركة' AS source,id,kind,amount,COALESCE(note,'') AS note,created_at,0 AS repair_id FROM movements WHERE customer_name=? UNION ALL SELECT 'صيانة' AS source,id,'صيانة' AS kind,cost AS amount,('جهاز: '||device||' — '||status) AS note,created_at,id AS repair_id FROM repairs WHERE customer_name=?) ORDER BY created_at DESC,id DESC", arrayOf(customer, customer)).use { c ->
             while (c.moveToNext()) out.add(CustomerLedgerRecord(c.getString(0), c.getLong(1), c.getString(2), c.getDouble(3), c.getString(4) ?: "", c.getString(5) ?: "", c.getLong(6)))
         }
         return out

@@ -10,6 +10,14 @@ import android.graphics.Paint
 import android.graphics.Color
 import android.graphics.RectF
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import java.io.File
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -26,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private val backupCode = 41
     private val restoreCode = 42
+    private val driveFolderCode = 43
     private val navy = 0xFF173D58.toInt()
     private val blue = 0xFF1976A5.toInt()
     private val ink = 0xFF183447.toInt()
@@ -183,6 +192,7 @@ class MainActivity : Activity() {
         base("الإعدادات والنسخ الاحتياطي")
         text("إدارة بيانات التطبيق المحفوظة على هذا الهاتف", 15f)
         button("☁️ نسخ احتياطي إلى Google Drive") { createBackup() }
+        button("🔄 اختيار مجلد Google Drive وتفعيل النسخ التلقائي") { chooseDriveBackupFolder() }
         button("استعادة نسخة احتياطية") { restoreBackup() }
         button("سجل الحركات المالية") { showMovements() }
         button("الرئيسية") { showHome() }
@@ -356,7 +366,7 @@ class MainActivity : Activity() {
             paint.color=Color.WHITE; paint.textAlign=Paint.Align.CENTER; paint.textSize=30f
             canvas.drawText("صيانة فورية  •  قطع غيار أصلية  •  بالضمان",width/2f,1218f,paint)
             canvas.drawText("01066216816  |  قرية الوفاء والأمل",width/2f,1285f,paint)
-            val dir=File(cacheDir,"invoices").apply { mkdirs() }
+            val dir=File(filesDir,"invoices").apply { mkdirs() }
             val file=File(dir,"invoice_${r.id}.png")
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }; bitmap.recycle()
             val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",file)
@@ -399,6 +409,29 @@ class MainActivity : Activity() {
         }
         button("إلغاء") { showMovements() }
     }
+    private fun chooseDriveBackupFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent, driveFolderCode) }
+        catch (e: Exception) { toast("تعذر فتح اختيار مجلد Drive: ${e.localizedMessage}") }
+    }
+
+    private fun enableAutomaticDriveBackup(treeUri: Uri) {
+        getSharedPreferences("drive_backup", MODE_PRIVATE).edit()
+            .putString("tree_uri", treeUri.toString()).apply()
+        val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        val periodic = PeriodicWorkRequestBuilder<DriveBackupWorker>(24, TimeUnit.HOURS)
+            .setConstraints(constraints).build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "alfanni_drive_backup", ExistingPeriodicWorkPolicy.UPDATE, periodic
+        )
+        val immediate = OneTimeWorkRequestBuilder<DriveBackupWorker>()
+            .setConstraints(constraints).build()
+        WorkManager.getInstance(this).enqueue(immediate)
+        toast("تم تفعيل النسخ التلقائي يومياً عند توفر الإنترنت")
+    }
+
     private fun createBackup() {
         AlertDialog.Builder(this)
             .setTitle("نسخ احتياطي إلى Google Drive")
@@ -424,7 +457,12 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode,resultCode,data); if(resultCode!=RESULT_OK||data?.data==null)return
         val uri:Uri=data.data!!
         try {
-            if(requestCode==backupCode) { val source=getDatabasePath("alfanni.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم حفظ ملف النسخة الاحتياطية في المكان الذي اخترته") }
+            if(requestCode==driveFolderCode) {
+                val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(uri, flags)
+                enableAutomaticDriveBackup(uri)
+            }
+            else if(requestCode==backupCode) { val source=getDatabasePath("alfanni.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم حفظ ملف النسخة الاحتياطية في المكان الذي اخترته") }
             else if(requestCode==restoreCode) { db.close(); val target=getDatabasePath("alfanni.db"); contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(target).use { input.copyTo(it) } }; db=DatabaseHelper(this); toast("تمت استعادة النسخة الاحتياطية"); showHome() }
         } catch(e:Exception) { toast("تعذرت العملية: ${e.localizedMessage}") }
     }
