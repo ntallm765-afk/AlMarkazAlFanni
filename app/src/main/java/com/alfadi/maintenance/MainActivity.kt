@@ -1,4 +1,4 @@
-package com.alfanni.maintenance
+package com.alfadi.maintenance
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -45,7 +45,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); db = DatabaseHelper(this); showHome() }
     private fun base(title: String) {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(pale); layoutDirection = View.LAYOUT_DIRECTION_RTL }
-        outer.addView(TextView(this).apply { text = "المركز الفني للصيانة  •  $title"; textSize = 20f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD; setPadding(20,22,20,22); setBackgroundColor(navy); gravity = Gravity.RIGHT })
+        outer.addView(TextView(this).apply { text = "الفادي للصيانة  •  $title"; textSize = 20f; setTextColor(-1); typeface = Typeface.DEFAULT_BOLD; setPadding(20,22,20,22); setBackgroundColor(navy); gravity = Gravity.RIGHT })
         val scroll = ScrollView(this)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16,14,16,24) }
         scroll.addView(content); outer.addView(scroll, LinearLayout.LayoutParams(-1,0,1f)); setContentView(outer)
@@ -81,7 +81,7 @@ class MainActivity : Activity() {
             background = roundedBackground(0xFF073B86.toInt(), 0xFF0878D1.toInt(), 24)
         }
         hero.addView(TextView(this).apply {
-            text = "⚙️  المركز الفني للصيانة"
+            text = "⚙️  الفادي للصيانة"
             textSize = 25f; typeface = Typeface.DEFAULT_BOLD; setTextColor(-1)
             gravity = Gravity.CENTER
         })
@@ -350,7 +350,7 @@ class MainActivity : Activity() {
             }
             rect(40f,245f,Color.rgb(13,65,112))
             paint.color=Color.WHITE; paint.textAlign=Paint.Align.CENTER; paint.typeface=Typeface.DEFAULT_BOLD; paint.textSize=54f
-            canvas.drawText("المركز الفني للصيانة",width/2f,125f,paint)
+            canvas.drawText("الفادي للصيانة",width/2f,125f,paint)
             paint.textSize=32f; paint.typeface=Typeface.DEFAULT
             canvas.drawText("فاتورة / إيصال صيانة رقم #${r.id}",width/2f,190f,paint)
             rect(275f,1110f,Color.WHITE)
@@ -424,7 +424,7 @@ class MainActivity : Activity() {
         val periodic = PeriodicWorkRequestBuilder<DriveBackupWorker>(24, TimeUnit.HOURS)
             .setConstraints(constraints).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "alfanni_drive_backup", ExistingPeriodicWorkPolicy.UPDATE, periodic
+            "alfadi_drive_backup", ExistingPeriodicWorkPolicy.UPDATE, periodic
         )
         val immediate = OneTimeWorkRequestBuilder<DriveBackupWorker>()
             .setConstraints(constraints).build()
@@ -441,7 +441,7 @@ class MainActivity : Activity() {
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/octet-stream"
-                    putExtra(Intent.EXTRA_TITLE, "نسخة-احتياطية-المركز-الفني.db")
+                    putExtra(Intent.EXTRA_TITLE, "نسخة-احتياطية-الفادي-للصيانة.db")
                 }
                 startActivityForResult(intent, backupCode)
             }
@@ -462,8 +462,8 @@ class MainActivity : Activity() {
                 contentResolver.takePersistableUriPermission(uri, flags)
                 enableAutomaticDriveBackup(uri)
             }
-            else if(requestCode==backupCode) { val source=getDatabasePath("alfanni.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم حفظ ملف النسخة الاحتياطية في المكان الذي اخترته") }
-            else if(requestCode==restoreCode) { db.close(); val target=getDatabasePath("alfanni.db"); contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(target).use { input.copyTo(it) } }; db=DatabaseHelper(this); toast("تمت استعادة النسخة الاحتياطية"); showHome() }
+            else if(requestCode==backupCode) { val source=getDatabasePath("alfadi.db"); contentResolver.openOutputStream(uri)?.use { out -> FileInputStream(source).use { it.copyTo(out) } }; toast("تم حفظ ملف النسخة الاحتياطية في المكان الذي اخترته") }
+            else if(requestCode==restoreCode) { db.close(); val target=getDatabasePath("alfadi.db"); contentResolver.openInputStream(uri)?.use { input -> FileOutputStream(target).use { input.copyTo(it) } }; db=DatabaseHelper(this); toast("تمت استعادة النسخة الاحتياطية"); showHome() }
         } catch(e:Exception) { toast("تعذرت العملية: ${e.localizedMessage}") }
     }
     private fun fmt(v:Double)=String.format(Locale("en"),"%.2f",v)

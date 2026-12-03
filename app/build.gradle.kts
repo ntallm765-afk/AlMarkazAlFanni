@@ -4,10 +4,10 @@ plugins {
 }
 
 android {
-    namespace = "com.alfanni.maintenance"
+    namespace = "com.alfadi.maintenance"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.alfanni.maintenance"
+        applicationId = "com.alfadi.maintenance"
         minSdk = 23
         targetSdk = 35
         versionCode = 1

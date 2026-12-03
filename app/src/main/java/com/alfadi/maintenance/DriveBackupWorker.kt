@@ -1,4 +1,4 @@
-package com.alfanni.maintenance
+package com.alfadi.maintenance
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
@@ -18,11 +18,11 @@ class DriveBackupWorker(context: Context, params: WorkerParameters) : Worker(con
         val tree = DocumentFile.fromTreeUri(applicationContext, Uri.parse(treeString)) ?: return Result.retry()
         if (!tree.canWrite()) return Result.retry()
 
-        val database = applicationContext.getDatabasePath("alfanni.db")
+        val database = applicationContext.getDatabasePath("alfadi.db")
         if (!database.exists()) return Result.retry()
 
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val snapshot = File(applicationContext.cacheDir, "alfanni_backup_$stamp.db")
+        val snapshot = File(applicationContext.cacheDir, "alfadi_backup_$stamp.db")
         return try {
             val db = SQLiteDatabase.openDatabase(database.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
             try {
@@ -30,7 +30,7 @@ class DriveBackupWorker(context: Context, params: WorkerParameters) : Worker(con
                 db.execSQL("VACUUM INTO '$safePath'")
             } finally { db.close() }
 
-            val name = "AlFanni_AutoBackup_$stamp.db"
+            val name = "AlFadi_AutoBackup_$stamp.db"
             val target = tree.createFile("application/octet-stream", name) ?: return Result.retry()
             applicationContext.contentResolver.openOutputStream(target.uri, "w")?.use { out ->
                 snapshot.inputStream().use { input -> input.copyTo(out) }

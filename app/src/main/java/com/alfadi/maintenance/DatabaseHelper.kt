@@ -1,4 +1,4 @@
-package com.alfanni.maintenance
+package com.alfadi.maintenance
 
 import android.content.ContentValues
 import android.content.Context
@@ -14,7 +14,7 @@ data class RepairRecord(val id: Long, val customer: String, val phone: String, v
     val remaining: Double get() = (cost - paid).coerceAtLeast(0.0)
 }
 
-class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db", null, 1) {
+class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfadi.db", null, 1) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE customers(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, phone TEXT, address TEXT, balance REAL NOT NULL DEFAULT 0)")
         db.execSQL("CREATE TABLE movements(id INTEGER PRIMARY KEY AUTOINCREMENT, customer_name TEXT, kind TEXT NOT NULL, amount REAL NOT NULL, note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
