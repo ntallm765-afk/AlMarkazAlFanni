@@ -8,6 +8,8 @@ import java.util.Locale
 
 data class MovementRecord(val id: Long, val customer: String, val kind: String, val amount: Double, val note: String, val createdAt: String)
 
+data class CustomerLedgerRecord(val source: String, val id: Long, val kind: String, val amount: Double, val note: String, val createdAt: String, val repairId: Long = 0)
+
 data class RepairRecord(val id: Long, val customer: String, val phone: String, val device: String, val model: String, val fault: String, val status: String, val cost: Double, val paid: Double, val warrantyDays: Int, val createdAt: String) {
     val remaining: Double get() = (cost - paid).coerceAtLeast(0.0)
 }
@@ -23,6 +25,17 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
     fun addCustomer(name: String, phone: String, address: String) {
         val v = ContentValues().apply { put("name", name.trim()); put("phone", phone.trim()); put("address", address.trim()) }
         writableDatabase.insert("customers", null, v)
+    }
+    fun customerNames(): List<String> {
+        val out = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT name FROM customers ORDER BY name", null).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+        return out
+    }
+    fun ensureCustomer(name: String, phone: String = "") {
+        if (name.isBlank()) return
+        val exists = readableDatabase.rawQuery("SELECT 1 FROM customers WHERE name=? LIMIT 1", arrayOf(name.trim())).use { it.moveToFirst() }
+        if (!exists) addCustomer(name, phone, "")
+        else if (phone.isNotBlank()) writableDatabase.execSQL("UPDATE customers SET phone=? WHERE name=? AND (phone IS NULL OR phone='')", arrayOf(phone.trim(), name.trim()))
     }
     fun customers(query: String = ""): List<String> {
         val out = mutableListOf<String>()
@@ -54,6 +67,7 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
                 put("fault", fault.trim()); put("status", status); put("cost", cost); put("paid", paid); put("warranty_days", warranty)
             }
             db.insert("repairs", null, v)
+            ensureCustomer(customer, phone)
             if (cost > 0) {
                 val m = ContentValues().apply { put("customer_name", customer.trim()); put("kind", "دين"); put("amount", cost); put("note", "قيمة صيانة $device") }
                 db.insert("movements", null, m)
@@ -74,6 +88,43 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
             val v = ContentValues().apply { put("customer_name", customer.trim()); put("kind", kind); put("amount", amount); put("note", note.trim()) }
             db.update("movements", v, "id=?", arrayOf(id.toString()))
             // Rebuild balances from the complete ledger so editing a receipt cannot double-count it.
+            db.execSQL("UPDATE customers SET balance = MAX(0, COALESCE((SELECT SUM(CASE WHEN kind='دين' THEN amount WHEN kind='سداد' THEN -amount ELSE 0 END) FROM movements WHERE customer_name=customers.name),0))")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun customerBalance(customer: String): Double {
+        readableDatabase.rawQuery("SELECT balance FROM customers WHERE name=? LIMIT 1", arrayOf(customer)).use { c -> return if (c.moveToFirst()) c.getDouble(0) else 0.0 }
+    }
+    fun customerLedger(customer: String): List<CustomerLedgerRecord> {
+        val out = mutableListOf<CustomerLedgerRecord>()
+        readableDatabase.rawQuery("SELECT source,id,kind,amount,note,created_at,repair_id FROM (SELECT 'حركة' AS source,id,kind,amount,COALESCE(note,''),created_at,0 AS repair_id FROM movements WHERE customer_name=? UNION ALL SELECT 'صيانة' AS source,id,'صيانة' AS kind,cost AS amount,('جهاز: '||device||' — '||status) AS note,created_at,id AS repair_id FROM repairs WHERE customer_name=?) ORDER BY created_at DESC,id DESC", arrayOf(customer, customer)).use { c ->
+            while (c.moveToNext()) out.add(CustomerLedgerRecord(c.getString(0), c.getLong(1), c.getString(2), c.getDouble(3), c.getString(4) ?: "", c.getString(5) ?: "", c.getLong(6)))
+        }
+        return out
+    }
+    fun updateRepairAmounts(id: Long, newCost: Double, newPaid: Double) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val old = readableDatabase.rawQuery("SELECT customer_name,device,cost,paid FROM repairs WHERE id=?", arrayOf(id.toString())).use { c ->
+                if (!c.moveToFirst()) null else arrayOf(c.getString(0), c.getString(1), c.getDouble(2).toString(), c.getDouble(3).toString())
+            } ?: return
+            val customer = old[0] as String; val device = old[1] as String
+            val oldCost = (old[2] as String).toDouble(); val oldPaid = (old[3] as String).toDouble()
+            val costDelta = newCost - oldCost
+            val paidDelta = newPaid - oldPaid
+            if (costDelta != 0.0) {
+                val kind = if (costDelta > 0) "دين" else "سداد"; val amount = kotlin.math.abs(costDelta)
+                val v = ContentValues().apply { put("customer_name", customer); put("kind", kind); put("amount", amount); put("note", "تعديل تكلفة صيانة #$id — $device") }
+                db.insert("movements", null, v)
+            }
+            if (paidDelta != 0.0) {
+                val kind = if (paidDelta > 0) "سداد" else "دين"; val amount = kotlin.math.abs(paidDelta)
+                val v = ContentValues().apply { put("customer_name", customer); put("kind", kind); put("amount", amount); put("note", "تعديل المدفوع لصيانة #$id — $device") }
+                db.insert("movements", null, v)
+            }
+            val values = ContentValues().apply { put("cost", newCost); put("paid", newPaid) }
+            db.update("repairs", values, "id=?", arrayOf(id.toString()))
             db.execSQL("UPDATE customers SET balance = MAX(0, COALESCE((SELECT SUM(CASE WHEN kind='دين' THEN amount WHEN kind='سداد' THEN -amount ELSE 0 END) FROM movements WHERE customer_name=customers.name),0))")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }

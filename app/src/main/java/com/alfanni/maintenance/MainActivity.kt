@@ -4,6 +4,13 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Typeface
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Color
+import android.graphics.RectF
+import androidx.core.content.FileProvider
+import java.io.File
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
@@ -40,6 +47,15 @@ class MainActivity : Activity() {
     private fun field(hint: String): EditText {
         val e=EditText(this).apply { this.hint=hint; textSize=16f; isSingleLine=true; setPadding(14,8,14,8); setBackgroundColor(-1) }
         content.addView(e,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=9 }); return e
+    }
+    private fun customerField(hint: String): AutoCompleteTextView {
+        val e = AutoCompleteTextView(this).apply {
+            this.hint = hint; textSize = 16f; threshold = 1; setPadding(14, 8, 14, 8)
+            setBackgroundColor(-1)
+            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, db.customerNames()))
+        }
+        content.addView(e, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 9 })
+        return e
     }
     private fun button(label: String, action: () -> Unit) {
         content.addView(Button(this).apply { text=label; textSize=15f; isAllCaps=false; setTextColor(-1); setBackgroundColor(blue); setOnClickListener { action() } },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=7 })
@@ -152,13 +168,13 @@ class MainActivity : Activity() {
 
     private fun addMovementWithKind(kind: String) {
         base("تسجيل $kind")
-        val customer = field("اسم الزبون أو المورد (اختياري)")
+        val customer = customerField("اكتب اسم الزبون أو المورد (تظهر الأسماء المسجلة)")
         val amount = field("المبلغ بالجنيه المصري *")
         val note = field("بيان الحركة")
         button("حفظ $kind") {
             val value = amount.text.toString().toDoubleOrNull()
             if (value == null || value <= 0) toast("أدخل مبلغاً صحيحاً")
-            else { db.addMovement(customer.text.toString(), kind, value, note.text.toString()); toast("تم حفظ الحركة"); showHome() }
+            else { if (kind == "بيع" && customer.text.isNotBlank()) db.ensureCustomer(customer.text.toString()); db.addMovement(customer.text.toString(), kind, value, note.text.toString()); toast("تم حفظ الحركة وربطها باسم الزبون"); showHome() }
         }
         button("رجوع للرئيسية") { showHome() }
     }
@@ -186,6 +202,47 @@ class MainActivity : Activity() {
         }
         button("بحث جديد") { showHome() }
     }
+    private fun showCustomerLedger(name: String) {
+        base("كشف حساب الزبون: $name")
+        val rows = db.customerLedger(name)
+        val totalDebt = rows.filter { it.source == "حركة" && it.kind == "دين" }.sumOf { it.amount }
+        val totalPaid = rows.filter { it.source == "حركة" && it.kind == "سداد" }.sumOf { it.amount }
+        text("الزبون: $name",18f,true)
+        text("الرصيد الحالي: ${fmt(db.customerBalance(name))} ج.م",17f,true)
+        button("➕ تسجيل مبلغ وصل من الزبون (سداد)") { addCustomerReceipt(name) }
+        button("تسجيل سعر صيانة / تعديل فاتورة") { showRepairsForCustomer(name) }
+        section("كل المعاملات والفواتير")
+        if (rows.isEmpty()) text("لا توجد معاملات مسجلة لهذا الزبون") else rows.forEach { item ->
+            val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(12,10,12,10); setBackgroundColor(-1) }
+            card.addView(TextView(this).apply { text="${item.kind} • ${item.source} #${item.id}\n${fmt(item.amount)} ج.م\n${item.note}\n${item.createdAt}"; textSize=14f; setTextColor(ink) })
+            if (item.source == "حركة") {
+                val movement = db.movementRecords().firstOrNull { it.id == item.id }
+                if (movement != null) card.addView(Button(this).apply { text="تعديل الحركة"; isAllCaps=false; setOnClickListener { editMovement(movement) } })
+            } else {
+                val repair = db.repairRecords().firstOrNull { it.id == item.repairId }
+                if (repair != null) card.addView(Button(this).apply { text="تعديل سعر الصيانة والمبلغ المحصل"; isAllCaps=false; setOnClickListener { editRepair(repair) } })
+            }
+            content.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=8 })
+        }
+        button("رجوع إلى الزبائن") { showCustomers() }
+    }
+    private fun addCustomerReceipt(name: String) {
+        base("تسجيل تحصيل من $name")
+        text("اسم الزبون: $name",17f,true)
+        val amount=field("المبلغ الذي وصل من الزبون بالجنيه *")
+        val note=field("بيان التحصيل (مثلاً دفعة من الحساب)")
+        button("حفظ التحصيل") { val value=amount.text.toString().toDoubleOrNull(); if(value==null||value<=0) toast("أدخل مبلغاً صحيحاً") else { db.addMovement(name,"سداد",value,note.text.toString().ifBlank { "تحصيل من حساب الزبون" }); toast("تم تسجيل التحصيل وتحديث الرصيد"); showCustomerLedger(name) } }
+        button("إلغاء") { showCustomerLedger(name) }
+    }
+    private fun showRepairsForCustomer(name: String) {
+        base("فواتير صيانة $name")
+        val rows=db.repairRecords(name).filter { it.customer.equals(name,true) }
+        if(rows.isEmpty()) text("لا توجد فواتير صيانة لهذا الزبون") else rows.forEach { r ->
+            text("فاتورة #${r.id} • ${r.device} • الإجمالي ${fmt(r.cost)} • المدفوع ${fmt(r.paid)} • المتبقي ${fmt(r.remaining)}")
+            button("تعديل السعر والتحصيل") { editRepair(r) }
+        }
+        button("رجوع لكشف الحساب") { showCustomerLedger(name) }
+    }
     private fun addCustomer() {
         base("إضافة زبون")
         val n=field("اسم الزبون *"); val p=field("رقم الهاتف"); val a=field("العنوان")
@@ -197,22 +254,25 @@ class MainActivity : Activity() {
         val search=field("اكتب اسم الزبون أو رقم الهاتف للبحث")
         val results=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         content.addView(results)
-        fun refresh(q:String) { results.removeAllViews(); val rows=db.customers(q); if(rows.isEmpty()) results.addView(TextView(this).apply { text="لا توجد نتائج"; setTextColor(ink); setPadding(8,14,8,14) }) else rows.forEach { row -> results.addView(TextView(this).apply { text="👤  $row"; textSize=15f; setTextColor(ink); setPadding(12,14,12,14); setBackgroundColor(-1) },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=6 }) } }
+        fun refresh(q:String) { results.removeAllViews(); val rows=db.customers(q); if(rows.isEmpty()) results.addView(TextView(this).apply { text="لا توجد نتائج"; setTextColor(ink); setPadding(8,14,8,14) }) else rows.forEach { row ->
+            val name = row.substringAfter("👤  ").substringBefore(" | ")
+            results.addView(TextView(this).apply { text="👤  $row\nاضغط لعرض كشف الحساب والمعاملات"; textSize=15f; setTextColor(ink); setPadding(12,14,12,14); setBackgroundColor(-1); setOnClickListener { showCustomerLedger(name) } },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=6 })
+        } }
         search.addTextChangedListener(SimpleWatcher { refresh(it) }); refresh("")
         button("إضافة زبون") { addCustomer() }; button("الرئيسية") { showHome() }
     }
     private fun addMovement() {
         base("تسجيل حركة مالية")
-        val customer=field("اسم الزبون أو المورد (اختياري)")
+        val customer=customerField("اكتب اسم الزبون أو المورد (تظهر الأسماء المسجلة)")
         val kinds=arrayOf("دين","سداد","بيع","شراء","مصروف")
         val spinner=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,kinds) }; content.addView(spinner)
         val amount=field("المبلغ بالجنيه المصري *"); val note=field("بيان الحركة")
-        button("حفظ الحركة") { val v=amount.text.toString().toDoubleOrNull(); if(v==null||v<=0) toast("أدخل مبلغاً صحيحاً") else { db.addMovement(customer.text.toString(),spinner.selectedItem.toString(),v,note.text.toString()); toast("تم حفظ الحركة"); showHome() } }
+        button("حفظ الحركة") { val v=amount.text.toString().toDoubleOrNull(); if(v==null||v<=0) toast("أدخل مبلغاً صحيحاً") else { if (spinner.selectedItem.toString() == "بيع" && customer.text.isNotBlank()) db.ensureCustomer(customer.text.toString()); db.addMovement(customer.text.toString(),spinner.selectedItem.toString(),v,note.text.toString()); toast("تم حفظ الحركة وربطها باسم الزبون"); showHome() } }
         button("رجوع") { showHome() }
     }
     private fun addRepair() {
         base("استلام جهاز للصيانة")
-        val customer=field("اسم الزبون *"); val phone=field("رقم الهاتف"); val device=field("نوع الجهاز * — شاشة / ريسيفر / غيره")
+        val customer=customerField("اسم الزبون * — اختر من الأسماء المسجلة أو أضف زبوناً أولاً"); val phone=field("رقم الهاتف"); val device=field("نوع الجهاز * — شاشة / ريسيفر / غيره")
         val model=field("الموديل"); val fault=field("وصف العطل")
         val statuses=arrayOf("تم الاستلام","تحت الفحص","تحت الصيانة","جاهز للتسليم","تم التسليم")
         val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses) }; content.addView(status)
@@ -245,7 +305,7 @@ class MainActivity : Activity() {
     private fun editRepair(r: RepairRecord) {
         base("تعديل الفاتورة وإيصال الاستلام والتسليم #${r.id}")
         text("يمكنك تعديل بيانات الزبون والجهاز والعطل وحالة الاستلام أو التسليم والضمان. المبالغ المالية تُعدّل من سجل الحركات حتى لا يتكرر قيد الحساب.", 13f)
-        val customer=field("اسم الزبون *").apply { setText(r.customer) }
+        val customer=customerField("اسم الزبون * — اختر من الأسماء المسجلة أو أضف زبوناً أولاً").apply { setText(r.customer) }
         val phone=field("رقم الهاتف").apply { setText(r.phone) }
         val device=field("نوع الجهاز *").apply { setText(r.device) }
         val model=field("الموديل").apply { setText(r.model) }
@@ -253,18 +313,59 @@ class MainActivity : Activity() {
         val statuses=arrayOf("تم الاستلام","تحت الفحص","تحت الصيانة","جاهز للتسليم","تم التسليم")
         val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses); setSelection(statuses.indexOf(r.status).coerceAtLeast(0)) }; content.addView(status)
         val warranty=field("مدة الضمان بالأيام").apply { setText(r.warrantyDays.toString()) }
-        text("الإجمالي: ${fmt(r.cost)} ج.م — المدفوع: ${fmt(r.paid)} ج.م — المتبقي: ${fmt(r.remaining)} ج.م",14f,true)
+        val cost=field("تعديل إجمالي سعر الصيانة").apply { setText(r.cost.toString()) }
+        val paid=field("تعديل المبلغ الذي وصل من الزبون").apply { setText(r.paid.toString()) }
+        text("سيتم تسجيل فرق السعر أو التحصيل في كشف الحساب تلقائياً.",13f,true)
         button("حفظ التعديلات") {
-            val w=warranty.text.toString().toIntOrNull()
-            if(customer.text.isBlank()||device.text.isBlank()||w==null||w<0) toast("راجع اسم الزبون والجهاز ومدة الضمان")
-            else { db.updateRepair(r.id,customer.text.toString(),phone.text.toString(),device.text.toString(),model.text.toString(),fault.text.toString(),status.selectedItem.toString(),w); toast("تم تعديل الفاتورة والإيصال"); showRepairs() }
+            val w=warranty.text.toString().toIntOrNull(); val c=cost.text.toString().toDoubleOrNull(); val p=paid.text.toString().toDoubleOrNull()
+            if(customer.text.isBlank()||device.text.isBlank()||w==null||w<0||c==null||p==null||c<0||p<0||p>c) toast("راجع الاسم والجهاز والضمان والأسعار؛ المدفوع لا يتجاوز الإجمالي")
+            else { db.updateRepair(r.id,customer.text.toString(),phone.text.toString(),device.text.toString(),model.text.toString(),fault.text.toString(),status.selectedItem.toString(),w); db.updateRepairAmounts(r.id,c,p); toast("تم تعديل الفاتورة وتحديث كشف الحساب"); showRepairs() }
         }
         button("إلغاء") { showRepairs() }
     }
     private fun shareInvoice(r: RepairRecord) {
-        val message="المركز الفني للصيانة\nإيصال صيانة رقم: #${r.id}\nاسم الزبون: ${r.customer}\nالهاتف: ${r.phone}\nالجهاز: ${r.device} ${r.model}\nالعطل: ${r.fault}\nالحالة: ${r.status}\nإجمالي الصيانة: ${fmt(r.cost)} ج.م\nالمدفوع: ${fmt(r.paid)} ج.م\nالمتبقي: ${fmt(r.remaining)} ج.م\nالضمان: ${r.warrantyDays} يوم\nالتاريخ: ${r.createdAt}\nشكراً لثقتكم بالمركز الفني للصيانة"
-        val intent=Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT,message); setPackage("com.whatsapp") }
-        try { startActivity(intent) } catch (_:Exception) { val chooser=Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type="text/plain"; putExtra(Intent.EXTRA_TEXT,message) },"إرسال الفاتورة"); startActivity(chooser) }
+        try {
+            val width = 1080; val height = 1420
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap); canvas.drawColor(Color.rgb(245, 248, 252))
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            fun rect(top: Float, bottom: Float, color: Int) { paint.color=color; canvas.drawRoundRect(RectF(48f,top,width-48f,bottom),24f,24f,paint) }
+            fun line(label: String, value: String, y: Float, index: Int) {
+                paint.color = if (index % 2 == 0) Color.rgb(232,241,250) else Color.WHITE
+                canvas.drawRect(76f,y-48f,width-76f,y+18f,paint)
+                paint.color=Color.rgb(28,55,78); paint.textSize=34f; paint.typeface=Typeface.create("sans-serif",Typeface.BOLD); paint.textAlign=Paint.Align.RIGHT
+                canvas.drawText(label,width-105f,y,paint)
+                paint.typeface=Typeface.create("sans-serif",Typeface.NORMAL); paint.textAlign=Paint.Align.LEFT
+                canvas.drawText(value,105f,y,paint)
+            }
+            rect(40f,245f,Color.rgb(13,65,112))
+            paint.color=Color.WHITE; paint.textAlign=Paint.Align.CENTER; paint.typeface=Typeface.DEFAULT_BOLD; paint.textSize=54f
+            canvas.drawText("المركز الفني للصيانة",width/2f,125f,paint)
+            paint.textSize=32f; paint.typeface=Typeface.DEFAULT
+            canvas.drawText("فاتورة / إيصال صيانة رقم #${r.id}",width/2f,190f,paint)
+            rect(275f,1110f,Color.WHITE)
+            val rows = listOf(
+                "اسم الزبون" to r.customer, "رقم الهاتف" to r.phone.ifBlank { "—" },
+                "الجهاز" to "${r.device} ${r.model}".trim(), "وصف العطل" to r.fault.ifBlank { "—" },
+                "حالة الجهاز" to r.status, "تاريخ التسجيل" to r.createdAt,
+                "إجمالي الصيانة" to "${fmt(r.cost)} جنيه", "المبلغ المدفوع" to "${fmt(r.paid)} جنيه",
+                "المبلغ المتبقي" to "${fmt(r.remaining)} جنيه", "مدة الضمان" to "${r.warrantyDays} يوم"
+            )
+            var y=355f; rows.forEachIndexed { i, pair -> line(pair.first,pair.second,y,i); y += 72f }
+            rect(1150f,1335f,Color.rgb(13,65,112))
+            paint.color=Color.WHITE; paint.textAlign=Paint.Align.CENTER; paint.textSize=30f
+            canvas.drawText("صيانة فورية  •  قطع غيار أصلية  •  بالضمان",width/2f,1218f,paint)
+            canvas.drawText("01066216816  |  قرية الوفاء والأمل",width/2f,1285f,paint)
+            val dir=File(cacheDir,"invoices").apply { mkdirs() }
+            val file=File(dir,"invoice_${r.id}.png")
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }; bitmap.recycle()
+            val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",file)
+            val intent=Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); setPackage("com.whatsapp") }
+            try { startActivity(intent) } catch (_:Exception) {
+                val chooser=Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) },"إرسال الفاتورة كصورة")
+                startActivity(chooser)
+            }
+        } catch (e: Exception) { toast("تعذر تجهيز صورة الفاتورة: ${e.localizedMessage}") }
     }
     private fun showReports() {
         base("التقارير المالية")
@@ -286,7 +387,7 @@ class MainActivity : Activity() {
     }
     private fun editMovement(m: MovementRecord) {
         base("تعديل إيصال مالي #${m.id}")
-        val customer=field("اسم الزبون أو المورد").apply { setText(m.customer) }
+        val customer=customerField("اسم الزبون أو المورد").apply { setText(m.customer) }
         val kinds=arrayOf("دين","سداد","بيع","شراء","مصروف")
         val spinner=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,kinds); setSelection(kinds.indexOf(m.kind).coerceAtLeast(0)) }; content.addView(spinner)
         val amount=field("المبلغ بالجنيه المصري").apply { setText(m.amount.toString()) }
