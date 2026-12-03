@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Locale
 
+data class MovementRecord(val id: Long, val customer: String, val kind: String, val amount: Double, val note: String, val createdAt: String)
+
 data class RepairRecord(val id: Long, val customer: String, val phone: String, val device: String, val model: String, val fault: String, val status: String, val cost: Double, val paid: Double, val warrantyDays: Int, val createdAt: String) {
     val remaining: Double get() = (cost - paid).coerceAtLeast(0.0)
 }
@@ -64,6 +66,28 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, "alfanni.db",
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+    }
+    fun updateMovement(id: Long, customer: String, kind: String, amount: Double, note: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val v = ContentValues().apply { put("customer_name", customer.trim()); put("kind", kind); put("amount", amount); put("note", note.trim()) }
+            db.update("movements", v, "id=?", arrayOf(id.toString()))
+            // Rebuild balances from the complete ledger so editing a receipt cannot double-count it.
+            db.execSQL("UPDATE customers SET balance = MAX(0, COALESCE((SELECT SUM(CASE WHEN kind='دين' THEN amount WHEN kind='سداد' THEN -amount ELSE 0 END) FROM movements WHERE customer_name=customers.name),0))")
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+    }
+    fun movementRecords(): List<MovementRecord> {
+        val out = mutableListOf<MovementRecord>()
+        readableDatabase.rawQuery("SELECT id,customer_name,kind,amount,note,created_at FROM movements ORDER BY id DESC LIMIT 300", null).use { c ->
+            while (c.moveToNext()) out.add(MovementRecord(c.getLong(0), c.getString(1) ?: "", c.getString(2), c.getDouble(3), c.getString(4) ?: "", c.getString(5) ?: ""))
+        }
+        return out
+    }
+    fun updateRepair(id: Long, customer: String, phone: String, device: String, model: String, fault: String, status: String, warranty: Int) {
+        val v = ContentValues().apply { put("customer_name", customer.trim()); put("phone", phone.trim()); put("device", device.trim()); put("model", model.trim()); put("fault", fault.trim()); put("status", status); put("warranty_days", warranty) }
+        writableDatabase.update("repairs", v, "id=?", arrayOf(id.toString()))
     }
     fun repairRecords(query: String = ""): List<RepairRecord> {
         val out = mutableListOf<RepairRecord>(); val q = "%${query.trim()}%"

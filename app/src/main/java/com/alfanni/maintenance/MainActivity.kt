@@ -181,6 +181,7 @@ class MainActivity : Activity() {
         val repairs = db.repairRecords(query)
         if (repairs.isEmpty()) text("لا توجد أجهزة مطابقة", 14f) else repairs.forEach { r ->
             text("إيصال #${r.id} • ${r.customer} • ${r.device} ${r.model} • ${r.status}", 14f)
+            button("تعديل بيانات الإيصال") { editRepair(r) }
             button("إرسال الفاتورة عبر واتساب") { shareInvoice(r) }
         }
         button("بحث جديد") { showHome() }
@@ -233,12 +234,32 @@ class MainActivity : Activity() {
             rows.forEach { r ->
                 val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(12,10,12,10); setBackgroundColor(-1) }
                 card.addView(TextView(this).apply { text="إيصال رقم #${r.id}\nالزبون: ${r.customer} — ${r.phone}\nالجهاز: ${r.device} ${r.model}\nالعطل: ${r.fault}\nالحالة: ${r.status}\nالإجمالي: ${fmt(r.cost)} ج.م | المدفوع: ${fmt(r.paid)} ج.م\nالمتبقي: ${fmt(r.remaining)} ج.م | الضمان: ${r.warrantyDays} يوم\nالتاريخ: ${r.createdAt}"; textSize=14f; setTextColor(ink); gravity=Gravity.RIGHT })
+                card.addView(Button(this).apply { text="✏️ تعديل الفاتورة / إيصال الاستلام والتسليم"; isAllCaps=false; setOnClickListener { editRepair(r) } })
                 card.addView(Button(this).apply { text="إرسال الفاتورة عبر واتساب"; isAllCaps=false; setOnClickListener { shareInvoice(r) } })
                 results.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=10 })
             }
         }
         search.addTextChangedListener(SimpleWatcher { refresh(it) }); refresh("")
         button("استلام جهاز جديد") { addRepair() }; button("الرئيسية") { showHome() }
+    }
+    private fun editRepair(r: RepairRecord) {
+        base("تعديل الفاتورة وإيصال الاستلام والتسليم #${r.id}")
+        text("يمكنك تعديل بيانات الزبون والجهاز والعطل وحالة الاستلام أو التسليم والضمان. المبالغ المالية تُعدّل من سجل الحركات حتى لا يتكرر قيد الحساب.", 13f)
+        val customer=field("اسم الزبون *").apply { setText(r.customer) }
+        val phone=field("رقم الهاتف").apply { setText(r.phone) }
+        val device=field("نوع الجهاز *").apply { setText(r.device) }
+        val model=field("الموديل").apply { setText(r.model) }
+        val fault=field("وصف العطل").apply { setText(r.fault) }
+        val statuses=arrayOf("تم الاستلام","تحت الفحص","تحت الصيانة","جاهز للتسليم","تم التسليم")
+        val status=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,statuses); setSelection(statuses.indexOf(r.status).coerceAtLeast(0)) }; content.addView(status)
+        val warranty=field("مدة الضمان بالأيام").apply { setText(r.warrantyDays.toString()) }
+        text("الإجمالي: ${fmt(r.cost)} ج.م — المدفوع: ${fmt(r.paid)} ج.م — المتبقي: ${fmt(r.remaining)} ج.م",14f,true)
+        button("حفظ التعديلات") {
+            val w=warranty.text.toString().toIntOrNull()
+            if(customer.text.isBlank()||device.text.isBlank()||w==null||w<0) toast("راجع اسم الزبون والجهاز ومدة الضمان")
+            else { db.updateRepair(r.id,customer.text.toString(),phone.text.toString(),device.text.toString(),model.text.toString(),fault.text.toString(),status.selectedItem.toString(),w); toast("تم تعديل الفاتورة والإيصال"); showRepairs() }
+        }
+        button("إلغاء") { showRepairs() }
     }
     private fun shareInvoice(r: RepairRecord) {
         val message="المركز الفني للصيانة\nإيصال صيانة رقم: #${r.id}\nاسم الزبون: ${r.customer}\nالهاتف: ${r.phone}\nالجهاز: ${r.device} ${r.model}\nالعطل: ${r.fault}\nالحالة: ${r.status}\nإجمالي الصيانة: ${fmt(r.cost)} ج.م\nالمدفوع: ${fmt(r.paid)} ج.م\nالمتبقي: ${fmt(r.remaining)} ج.م\nالضمان: ${r.warrantyDays} يوم\nالتاريخ: ${r.createdAt}\nشكراً لثقتكم بالمركز الفني للصيانة"
@@ -254,8 +275,28 @@ class MainActivity : Activity() {
     }
     private fun showMovements() {
         base("سجل الحركات المالية")
-        val items=db.recentMovements(); if(items.isEmpty()) text("لا توجد حركات مسجلة") else items.forEach { text(it,13f) }
+        val items=db.movementRecords()
+        if(items.isEmpty()) text("لا توجد حركات مسجلة") else items.forEach { m ->
+            val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(10,8,10,8); setBackgroundColor(-1) }
+            card.addView(TextView(this).apply { text="${m.kind} #${m.id} | ${m.customer.ifBlank { "عام" }}\n${fmt(m.amount)} ج.م | ${m.note}\n${m.createdAt}"; textSize=14f; setTextColor(ink) })
+            card.addView(Button(this).apply { text="✏️ تعديل الإيصال / الحركة"; isAllCaps=false; setOnClickListener { editMovement(m) } })
+            content.addView(card,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=8 })
+        }
         button("تسجيل حركة") { addMovement() }; button("الرئيسية") { showHome() }
+    }
+    private fun editMovement(m: MovementRecord) {
+        base("تعديل إيصال مالي #${m.id}")
+        val customer=field("اسم الزبون أو المورد").apply { setText(m.customer) }
+        val kinds=arrayOf("دين","سداد","بيع","شراء","مصروف")
+        val spinner=Spinner(this).apply { adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,kinds); setSelection(kinds.indexOf(m.kind).coerceAtLeast(0)) }; content.addView(spinner)
+        val amount=field("المبلغ بالجنيه المصري").apply { setText(m.amount.toString()) }
+        val note=field("بيان الحركة").apply { setText(m.note) }
+        button("حفظ التعديلات") {
+            val value=amount.text.toString().toDoubleOrNull()
+            if(value==null||value<=0) toast("أدخل مبلغاً صحيحاً")
+            else { db.updateMovement(m.id,customer.text.toString(),spinner.selectedItem.toString(),value,note.text.toString()); toast("تم تعديل الإيصال وتحديث رصيد الزبون"); showMovements() }
+        }
+        button("إلغاء") { showMovements() }
     }
     private fun createBackup() {
         AlertDialog.Builder(this)
