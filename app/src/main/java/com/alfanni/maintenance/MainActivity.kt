@@ -367,12 +367,12 @@ class MainActivity : Activity() {
             canvas.drawText("صيانة فورية  •  قطع غيار أصلية  •  بالضمان",width/2f,1218f,paint)
             canvas.drawText("01066216816  |  قرية الوفاء والأمل",width/2f,1285f,paint)
             val dir=File(filesDir,"invoices").apply { mkdirs() }
-            val file=File(dir,"invoice_${r.id}.png")
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }; bitmap.recycle()
+            val file=File(dir,"invoice_${r.id}.jpg")
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG,94,it) }; bitmap.recycle()
             val uri=FileProvider.getUriForFile(this,"$packageName.fileprovider",file)
-            val intent=Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); setPackage("com.whatsapp") }
+            val intent=Intent(Intent.ACTION_SEND).apply { type="image/jpeg"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); setPackage("com.whatsapp") }
             try { startActivity(intent) } catch (_:Exception) {
-                val chooser=Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type="image/png"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) },"إرسال الفاتورة كصورة")
+                val chooser=Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type="image/jpeg"; putExtra(Intent.EXTRA_STREAM,uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) },"إرسال الفاتورة كصورة")
                 startActivity(chooser)
             }
         } catch (e: Exception) { toast("تعذر تجهيز صورة الفاتورة: ${e.localizedMessage}") }
