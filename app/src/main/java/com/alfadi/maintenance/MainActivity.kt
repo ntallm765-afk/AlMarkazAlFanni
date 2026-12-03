@@ -143,11 +143,11 @@ class MainActivity : Activity() {
         content.addView(summary, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 4; bottomMargin = 12 })
 
         val footer = TextView(this).apply {
-            text = "📍 قرية الوفاء والأمل     |     ☎ 01066216816"
+            text = "📍 الفرع الأول: محطة ٤   |   الفرع الثاني: نجع اللزد\n☎ 01151862782   |   01023590272"
             textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(-1)
             gravity = Gravity.CENTER; setPadding(12, 16, 12, 16)
             background = roundedBackground(navy, 0xFF0B2D54.toInt(), 18)
-            setOnClickListener { val i = Intent(Intent.ACTION_DIAL, Uri.parse("tel:01066216816")); startActivity(i) }
+            setOnClickListener { val i = Intent(Intent.ACTION_DIAL, Uri.parse("tel:01151862782")); startActivity(i) }
         }
         content.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
         text("الإصدار 1.2 • بياناتك محفوظة محلياً على هذا الهاتف", 12f)
@@ -365,7 +365,8 @@ class MainActivity : Activity() {
             rect(1150f,1335f,Color.rgb(13,65,112))
             paint.color=Color.WHITE; paint.textAlign=Paint.Align.CENTER; paint.textSize=30f
             canvas.drawText("صيانة فورية  •  قطع غيار أصلية  •  بالضمان",width/2f,1218f,paint)
-            canvas.drawText("01066216816  |  قرية الوفاء والأمل",width/2f,1285f,paint)
+            canvas.drawText("الفرع الأول: محطة ٤  |  الفرع الثاني: نجع اللزد",width/2f,1270f,paint)
+            canvas.drawText("01151862782  |  01023590272",width/2f,1315f,paint)
             val dir=File(filesDir,"invoices").apply { mkdirs() }
             val file=File(dir,"invoice_${r.id}.jpg")
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG,94,it) }; bitmap.recycle()
